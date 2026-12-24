@@ -101,6 +101,36 @@ function unquote(value: string): string {
 	return value;
 }
 
+/**
+ * Reads `--json` before or after the file name. The dispatcher splits the
+ * message on whitespace, so a name with spaces arrives as several arguments:
+ * they are joined back into one path, minus one pair of quotes the user may
+ * have typed around it. Any other option is an error, so a typo never becomes
+ * a file name. Quote a name that really contains one.
+ */
+function parseExportArgs(
+	args: string[],
+): {jsonFlag: boolean; requestedPath: string} | {error: string} {
+	let nameArgs = args;
+	if (args[0] === '--json') {
+		nameArgs = args.slice(1);
+	} else if (args.at(-1) === '--json') {
+		nameArgs = args.slice(0, -1);
+	}
+
+	const joined = nameArgs.join(' ').trim();
+	const requestedPath = unquote(joined);
+	const isQuoted = requestedPath !== joined;
+	const option = isQuoted ? undefined : nameArgs.find(arg => /^--\w/.test(arg));
+	if (option) {
+		return {
+			error: `Unexpected option "${option}". Usage: /export [--json] [filename]`,
+		};
+	}
+
+	return {jsonFlag: nameArgs !== args, requestedPath};
+}
+
 export const exportCommand: Command = {
 	name: 'export',
 	description: 'Export the chat history to a markdown or JSON file',
@@ -109,14 +139,14 @@ export const exportCommand: Command = {
 		messages: Message[],
 		{provider, model, tokens},
 	) => {
-		const jsonFlag = args[0] === '--json';
-		// Everything after the flag is the file name. The dispatcher splits the
-		// message on whitespace, so a name with spaces arrives as several
-		// arguments: join them back into one path and drop one pair of quotes
-		// the user may have typed around it.
-		const requestedPath = unquote(
-			(jsonFlag ? args.slice(1) : args).join(' ').trim(),
-		);
+		const parsed = parseExportArgs(args);
+		if ('error' in parsed) {
+			return React.createElement(ExportError, {
+				key: generateKey('export'),
+				message: parsed.error,
+			});
+		}
+		const {jsonFlag, requestedPath} = parsed;
 		const userProvided = Boolean(requestedPath);
 		const jsonRequested = jsonFlag || isJsonExport(requestedPath);
 		const requestedFilename = userProvided

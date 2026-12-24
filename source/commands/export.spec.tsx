@@ -648,3 +648,68 @@ test('exportCommand keeps an unmatched leading quote in the file name', async t 
 	t.is(mockWriteFileCalls.length, 1);
 	t.is(path.basename(mockWriteFileCalls[0].path), '"odd.md');
 });
+
+// Serial, so no concurrent test's write can land in mockWriteFileCalls while
+// these assert that nothing was written.
+const renderExport = async (args: string[]) => {
+	const result = await exportCommand.handler(args, testMessages, testMetadata);
+	const {lastFrame} = render(<MockThemeProvider>{result}</MockThemeProvider>);
+	return lastFrame()?.replace(/\s+/g, ' ') ?? '';
+};
+
+for (const {title, args, name} of [
+	{title: 'a file name', args: ['chat', '--json'], name: 'chat'},
+	{
+		title: 'a file name with spaces',
+		args: ['my', 'chat', '--json'],
+		name: 'my chat',
+	},
+	{
+		title: 'a quoted file name',
+		args: ['"my', 'chat"', '--json'],
+		name: 'my chat',
+	},
+]) {
+	test.serial(`exportCommand reads --json after ${title}`, async t => {
+		// JSON goes through atomicWriteFile, so check the real file.
+		fs.writeFile = originalWriteFile;
+		const dir = await fs.mkdtemp(path.join(process.cwd(), '.export-test-'));
+		t.teardown(() => fs.rm(dir, {recursive: true, force: true}));
+		setSessionCwd(dir);
+
+		await exportCommand.handler(args, testMessages, testMetadata);
+
+		t.deepEqual(await fs.readdir(dir), [name]);
+		const content = await fs.readFile(path.join(dir, name), 'utf8');
+		t.is(JSON.parse(content).messages.length, testMessages.length);
+	});
+}
+
+for (const {args, option} of [
+	{args: ['--josn'], option: '--josn'},
+	{args: ['--josn', 'chat.md'], option: '--josn'},
+	{args: ['chat.md', '--josn'], option: '--josn'},
+	{args: ['--json', 'chat.json', '--json'], option: '--json'},
+	{args: ['my', '--json', 'chat.md'], option: '--json'},
+]) {
+	test.serial(
+		`exportCommand rejects /export ${args.join(' ')} without writing`,
+		async t => {
+			const output = await renderExport(args);
+
+			t.true(output.includes(`Unexpected option "${option}"`), output);
+			t.true(output.includes('Usage: /export [--json] [filename]'), output);
+			t.is(mockWriteFileCalls.length, 0);
+		},
+	);
+}
+
+test.serial('exportCommand keeps dashes that are part of a file name', async t => {
+	await renderExport(['notes', '--', 'draft.md']);
+	await renderExport(['"my', '--draft', 'notes.md"']);
+
+	t.deepEqual(
+		mockWriteFileCalls.map(call => path.basename(call.path)),
+		['notes -- draft.md', 'my --draft notes.md'],
+	);
+});

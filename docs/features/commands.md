@@ -102,7 +102,7 @@ Hands-free mode is paused in yolo mode, so ambient speech cannot trigger unconfi
 /export                     # markdown, filename generated from your first prompt and the date
 /export notes/auth.md       # markdown, your filename
 /export --json              # JSON, generated filename
-/export --json run.json     # JSON, your filename
+/export --json run.json     # JSON, your filename (--json also works after it)
 /export run.json            # a .json filename also selects JSON
 ```
 
